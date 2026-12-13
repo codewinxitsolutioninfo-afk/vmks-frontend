@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --app: #f4f7f6;
+  --card: #ffffff;
+  --ink: #17302c;
+  --muted: #5b6f6b;
+  --line: #dde6e4;
+  --soft: #eef4f3;
+}
+.dark {
+  --app: #0f1a19;
+  --card: #162523;
+  --ink: #e6f0ee;
+  --muted: #9db3ae;
+  --line: #27403c;
+  --soft: #1c302d;
+}
+
+@theme inline {
+  --font-sans: "Mukta", "Noto Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+  --color-app: var(--app);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-soft: var(--soft);
+}
+
+@theme {
+  --color-brand-50: #eefaf7;
+  --color-brand-100: #d5f2ea;
+  --color-brand-200: #ade3d5;
+  --color-brand-300: #78cdb9;
+  --color-brand-400: #45b19a;
+  --color-brand-500: #26957f;
+  --color-brand-600: #1a7868;
+  --color-brand-700: #186055;
+  --color-brand-800: #174d45;
+  --color-brand-900: #16403a;
+}
+
+html { font-size: 16px; }
+body { background: var(--app); color: var(--ink); }
+:focus-visible { outline: 3px solid var(--color-brand-400); outline-offset: 2px; }
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+  .print-area { box-shadow: none !important; border: 0 !important; }
+}
