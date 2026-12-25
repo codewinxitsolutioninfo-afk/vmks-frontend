@@ -8,7 +8,7 @@ export interface Patient {
   phone: string; address: string; addiction: string; years: number; status: PatientStatus;
   guardian: string; guardianRelation: string; guardianPhone: string; admitDate?: string;
   soberSince?: string; bed?: string; counsellor: string; doctor: string; photoHue: number;
-  allergies?: string; medical?: string;
+  allergies?: string; medical?: string; photoUrl?: string; aadhaarLast4?: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

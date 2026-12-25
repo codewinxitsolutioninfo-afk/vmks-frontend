@@ -1,11 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, Phone, BedDouble, Upload, FileText, Pencil, Trash2, Plus, Award } from "lucide-react";
+import { ArrowLeft, Phone, BedDouble, Upload, FileText, Pencil, Trash2, Plus, Award, Camera } from "lucide-react";
 import { Avatar, Badge, Button, ButtonLink, Card, ConfirmDialog, Field, Input, Modal, Progress, Select, StatusBadge, Table, Tabs, Td, Textarea, cn } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { daysSince, fmtDate, inr } from "@/lib/mock-data";
 import { api, ApiError } from "@/lib/api";
+import { prepareFile, uploadPatientFile } from "@/lib/patient-files";
+import { can } from "@/lib/permissions";
+import { useRole } from "@/lib/role";
 import { useApi } from "@/lib/use-api";
 import { demoProfile, toProfile, type ApiPatientDetail, type ProfileData } from "@/lib/mappers";
 
@@ -50,9 +53,56 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
   const [confirmDoc, setConfirmDoc] = useState<string | null>(null);
   const [auditNotes, setAuditNotes] = useState("");
   const [saving, setSaving] = useState(false);
-  const [docs, setDocs] = useState(data.docs);
+  const [demoDocs, setDemoDocs] = useState(data.docs);
+  const docs = live ? data.docs : demoDocs;
+  const [uploading, setUploading] = useState(false);
+  const [fileError, setFileError] = useState("");
+  const [aadhaar, setAadhaar] = useState("");
+  const { user } = useRole();
+  const canEdit = can(user.role, "patients", "edit");
+  const isAdmin = can(user.role, "patients", "full");
   const sober = daysSince(p.soberSince);
   const auditScore = answers.reduce((a, b) => a + b, 0);
+
+  async function addFile(kind: "PHOTO" | "CONSENT", input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = ""; // so the same file can be chosen again after an error
+    if (!file) return;
+    setFileError("");
+    if (!live) {
+      if (kind === "PHOTO") return toast("Photos are saved only in the live app");
+      setDemoDocs([...demoDocs, { id: String(Date.now()), title: file.name, date: new Date().toISOString().slice(0, 10), size: `${Math.round(file.size / 1024)} KB` }]);
+      return toast("Document uploaded");
+    }
+    setUploading(true);
+    try {
+      await uploadPatientFile(id, kind, await prepareFile(file, kind), kind === "CONSENT" ? file.name.slice(0, 150) : undefined);
+      toast(kind === "PHOTO" ? "Photo saved" : "Document uploaded");
+      await reload();
+    } catch (e) {
+      setFileError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function deleteDoc() {
+    const doc = docs.find((d) => d.id === confirmDoc);
+    if (!doc) return;
+    if (!live) { setDemoDocs(demoDocs.filter((d) => d !== doc)); return toast("Document deleted"); }
+    try {
+      await api(`/patients/${id}/files/${doc.url!.split("/").pop()}`, { method: "DELETE" });
+      toast("Document deleted");
+      await reload();
+    } catch (e) {
+      setFileError((e as Error).message);
+    }
+  }
+
+  async function showAadhaar() {
+    try { setAadhaar((await api<{ aadhaar: string }>(`/patients/${id}/aadhaar`)).aadhaar); }
+    catch (e) { toast(e instanceof ApiError && e.status === 404 ? "Only the last 4 digits were saved for this patient" : (e as Error).message); }
+  }
 
   async function saveAudit() {
     if (!live) { setShowAudit(false); toast(`Assessment saved: ${auditScore} (${auditRisk(auditScore)})`); return; }
@@ -76,7 +126,10 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
 
       <Card>
         <div className="flex flex-wrap items-start gap-5">
-          <Avatar name={p.name} hue={p.photoHue} size={88} />
+          <div className="flex flex-col items-center gap-2">
+            <Avatar name={p.name} hue={p.photoHue} size={88} src={p.photoUrl} />
+            {canEdit && <label className="inline-flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-brand-700"><Camera className="size-4" />{p.photoUrl ? "Change photo" : "Add photo"}<input type="file" accept="image/*" disabled={uploading} className="sr-only" onChange={(e) => addFile("PHOTO", e.target)} /></label>}
+          </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-3"><h1 className="text-[28px] font-bold leading-tight">{p.name}</h1><StatusBadge status={p.status} /></div>
             <p className="mt-1 text-muted">{[p.regNo, p.age ? `${p.gender}, ${p.age} years` : p.gender, p.address].filter(Boolean).join(" · ")}</p>
@@ -91,6 +144,7 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
             <Button variant="secondary" onClick={() => toast("Edit form opens here")}><Pencil className="size-5" />Edit</Button>
           </div>
         </div>
+        {fileError && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 font-semibold text-red-700">{fileError}</p>}
         {/* Sobriety timeline */}
         <div className="mt-6 rounded-2xl bg-brand-50 p-5 dark:bg-brand-900">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -119,6 +173,7 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
           <Card title="Personal details">
             <dl className="grid grid-cols-[140px_1fr] gap-y-2">
               <dt className="text-muted">Mobile</dt><dd>{p.phone || "—"}</dd>
+              <dt className="text-muted">Aadhaar</dt><dd>{aadhaar ? aadhaar.replace(/(\d{4})(?=\d)/g, "$1 ") : p.aadhaarLast4 ? `XXXX XXXX ${p.aadhaarLast4}` : "—"}{live && isAdmin && p.aadhaarLast4 && <button onClick={() => (aadhaar ? setAadhaar("") : showAadhaar())} className="ml-3 font-semibold text-brand-700">{aadhaar ? "Hide" : "Show"}</button>}</dd>
               <dt className="text-muted">Address</dt><dd>{p.address || "—"}</dd>
               <dt className="text-muted">Doctor</dt><dd>{p.doctor || "—"}</dd>
               <dt className="text-muted">Admitted</dt><dd>{fmtDate(p.admitDate)}</dd>
@@ -229,11 +284,11 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
       )}
 
       {tab === "Documents" && (
-        <Card title="Documents" action={<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-brand-600 px-4 font-semibold text-white"><Upload className="size-5" />Upload<input type="file" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (live) { toast("File upload is not connected to the server yet"); return; } setDocs([...docs, { id: String(Date.now()), title: f.name, date: new Date().toISOString().slice(0, 10), size: `${Math.round(f.size / 1024)} KB` }]); toast("Document uploaded"); } }} /></label>}>
+        <Card title="Documents" action={canEdit && <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-brand-600 px-4 font-semibold text-white"><Upload className="size-5" />{uploading ? "Uploading…" : "Upload"}<input type="file" accept="image/*,application/pdf" disabled={uploading} className="sr-only" onChange={(e) => addFile("CONSENT", e.target)} /></label>}>
           <ul className="divide-y divide-line">
             {docs.map((d) => (
               <li key={d.id} className="flex items-center gap-3 py-3"><FileText className="size-6 text-brand-600" /><span className="flex-1">{d.url ? <a href={d.url} target="_blank" rel="noreferrer" className="block font-semibold text-brand-700">{d.title}</a> : <span className="block font-semibold">{d.title}</span>}<span className="text-sm text-muted">{fmtDate(d.date)}{d.size && ` · ${d.size}`}</span></span>
-                {!live && <button aria-label={`Delete ${d.title}`} onClick={() => setConfirmDoc(d.id)} className="rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 className="size-5" /></button>}</li>
+                {(!live || isAdmin) && <button aria-label={`Delete ${d.title}`} onClick={() => setConfirmDoc(d.id)} className="rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 className="size-5" /></button>}</li>
             ))}
             {!docs.length && <li className="py-3 text-muted">No documents uploaded. Add the signed consent form here.</li>}
           </ul>
@@ -241,7 +296,7 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
       )}
 
       <ConfirmDialog open={!!confirmDoc} onClose={() => setConfirmDoc(null)} title="Delete document?" message="This file will be removed from the patient's record."
-        onConfirm={() => { setDocs(docs.filter((d) => d.id !== confirmDoc)); toast("Document deleted"); }} />
+        onConfirm={deleteDoc} />
 
       <Modal open={showAudit} onClose={() => setShowAudit(false)} title="AUDIT assessment" wide
         footer={<><span className="mr-auto self-center text-lg">Score <b>{auditScore}</b> · <StatusBadge status={auditRisk(auditScore)} /></span><Button variant="secondary" onClick={() => setShowAudit(false)}>Cancel</Button><Button onClick={saveAudit} disabled={saving}>{saving ? "Saving…" : "Save"}</Button></>}>

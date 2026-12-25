@@ -1,4 +1,5 @@
 // Convert backend records to the shapes the pages use.
+import { API_URL } from "./api";
 import { ASSESSMENTS, BEDS, PATIENTS, daysAgo, DOCUMENTS, FAMILY_VISITS, INVOICES, MEDICINES, PRESCRIPTIONS, SESSIONS, TREATMENT_PLANS, VITALS, fmtDate, getPatient, invoiceTotal, isoDate, type Patient, type PatientStatus } from "./mock-data";
 
 const STATUS: Record<string, PatientStatus> = { ADMITTED: "Admitted", OPD: "OPD", DISCHARGED: "Discharged", RELAPSED: "Relapsed", FOLLOW_UP: "Follow-up" };
@@ -7,7 +8,12 @@ export interface ApiPatient {
   id: string; regNo: string; name: string; dob: string | null; gender: string; phone: string | null; address: string | null;
   addictionType: string; addictionYears: number | null; status: string; guardianName: string | null; guardianRelation: string | null;
   guardianPhone: string | null; soberSince: string | null; allergies: string | null; medicalHistory: string | null;
+  photoUrl: string | null; aadhaarLast4: string | null;
 }
+
+/** Uploaded files are stored as a path on the backend, e.g. /api/patients/…/files/… */
+const fileUrl = (u: string) => (u.startsWith("/") ? API_URL + u : u);
+
 
 export const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const age = (dob: string | null) => (dob ? Math.floor((Date.now() - new Date(dob).getTime()) / 31557600000) : 0);
@@ -18,6 +24,7 @@ export const toPatient = (p: ApiPatient): Patient => ({
   status: STATUS[p.status] ?? "OPD", guardian: p.guardianName ?? "", guardianRelation: p.guardianRelation ?? "",
   guardianPhone: p.guardianPhone ?? "", soberSince: p.soberSince?.slice(0, 10), counsellor: "", doctor: "",
   photoHue: hue(p.id), allergies: p.allergies ?? undefined, medical: p.medicalHistory ?? undefined,
+  photoUrl: p.photoUrl ? fileUrl(p.photoUrl) : undefined, aadhaarLast4: p.aadhaarLast4 ?? undefined,
 });
 
 // ---------- Patient profile (GET /api/patients/:id) ----------
@@ -94,7 +101,7 @@ export function toProfile(d: ApiPatientDetail): ProfileData {
       id: s.id, when: `${fmtDate(day(s.startsAt))} ${time(s.startsAt)}`, title: s.title ?? `${title(s.type)} session`, type: title(s.type),
       counsellor: s.counsellor?.name ?? "", duration: s.durationMin, status: title(s.status),
     })),
-    docs: d.consents.map((c) => ({ id: c.id, title: c.title, date: day(c.signedDate)!, url: c.fileUrl })),
+    docs: d.consents.map((c) => ({ id: c.id, title: c.title, date: day(c.signedDate)!, url: fileUrl(c.fileUrl) })),
   };
 }
 

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { X } from "lucide-react";
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
 export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -157,7 +157,10 @@ export function StatCard({ label, value, icon, tone = "teal", href, note }: { la
   return href ? <Link href={href} className="block">{inner}</Link> : inner;
 }
 
-export function Avatar({ name, hue = 170, size = 40 }: { name: string; hue?: number; size?: number }) {
+export function Avatar({ name, hue = 170, size = 40, src }: { name: string; hue?: number; size?: number; src?: string }) {
+  const [broken, setBroken] = useState("");
+  // eslint-disable-next-line @next/next/no-img-element -- private photo from the backend, needs the login cookie
+  if (src && src !== broken) return <img src={src} alt="" onError={() => setBroken(src)} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />;
   const initials = name.replace(/^(Dr\.|Sister)\s+/, "").split(" ").map((s) => s[0]).slice(0, 2).join("");
   return (
     <span aria-hidden className="inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white"

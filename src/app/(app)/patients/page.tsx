@@ -43,7 +43,7 @@ export default function PatientsPage() {
         <Table head={["Patient", "Reg no", "Addiction", "Counsellor", "Days sober", "Status"]}>
           {list.map((p) => (
             <tr key={p.id} className="hover:bg-soft">
-              <Td><Link href={`/patients/${p.id}`} className="flex items-center gap-3"><Avatar name={p.name} hue={p.photoHue} /><span><span className="block font-semibold">{p.name}</span><span className="block text-sm text-muted">{p.gender}, {p.age} · {p.phone}</span></span></Link></Td>
+              <Td><Link href={`/patients/${p.id}`} className="flex items-center gap-3"><Avatar name={p.name} hue={p.photoHue} src={p.photoUrl} /><span><span className="block font-semibold">{p.name}</span><span className="block text-sm text-muted">{p.gender}, {p.age} · {p.phone}</span></span></Link></Td>
               <Td className="whitespace-nowrap text-muted">{p.regNo}</Td>
               <Td>{p.addiction}</Td>
               <Td className="text-muted">{p.counsellor}</Td>
@@ -57,7 +57,7 @@ export default function PatientsPage() {
       <div className="space-y-3 md:hidden">
         {list.map((p) => (
           <Link key={p.id} href={`/patients/${p.id}`} className="flex items-center gap-3 rounded-2xl border border-line bg-card p-4">
-            <Avatar name={p.name} hue={p.photoHue} size={48} />
+            <Avatar name={p.name} hue={p.photoHue} src={p.photoUrl} size={48} />
             <span className="min-w-0 flex-1"><span className="block font-semibold">{p.name}</span><span className="block text-sm text-muted">{p.regNo} · {p.addiction}</span></span>
             <StatusBadge status={p.status} />
           </Link>
