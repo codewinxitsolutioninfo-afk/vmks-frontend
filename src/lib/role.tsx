@@ -8,7 +8,8 @@ export { ROLE_ACCESS, ROLE_LABEL, ROLES, type Role };
 export type CenterInfo = { name: string; code: string; plan: string; paidUntil?: string | null };
 type User = { name: string; role: Role; center?: CenterInfo | null };
 const DEMO_CENTER: CenterInfo = { name: "Vyasan Mukti Kendra", code: "VMK", plan: "STANDARD" };
-const DEFAULT: User = { name: "Dr. Sunil Patil", role: "ADMIN", center: DEMO_CENTER };
+// Live mode starts with no name until the signed-in user is known, so a sample name never shows.
+const DEFAULT: User = LIVE ? { name: "", role: "ADMIN", center: null } : { name: "Dr. Sunil Patil", role: "ADMIN", center: DEMO_CENTER };
 export { DEMO_CENTER };
 
 const Ctx = createContext<{ user: User; setUser: (u: User) => void }>({ user: DEFAULT, setUser: () => {} });

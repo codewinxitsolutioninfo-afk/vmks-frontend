@@ -9,7 +9,7 @@ export interface ApiPatient {
   guardianPhone: string | null; soberSince: string | null; allergies: string | null; medicalHistory: string | null;
 }
 
-const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+export const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const age = (dob: string | null) => (dob ? Math.floor((Date.now() - new Date(dob).getTime()) / 31557600000) : 0);
 
 export const toPatient = (p: ApiPatient): Patient => ({
@@ -48,8 +48,8 @@ export interface ProfileData {
   docs: { id: string; title: string; date: string; size?: string; url?: string }[];
 }
 
-const day = (d?: string | null) => (d ? isoDate(new Date(d)) : undefined);
-const time = (d: string) => new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+export const day = (d?: string | null) => (d ? isoDate(new Date(d)) : undefined);
+export const time = (d: string) => new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
 const title = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 // "1-0-1" means morning, afternoon, night
 const slotsFor = (dose: string) => {
@@ -173,3 +173,19 @@ export const demoAdmissionRows = (): AdmissionRow[] =>
     id: p.id, patientId: p.id, name: p.name, hue: p.photoHue, type: p.bed ? "IPD" : "OPD", bed: p.bed,
     admitDate: p.admitDate ?? daysAgo(96), status: p.status,
   }));
+
+// ---------- Dashboard and top bar ----------
+
+export interface ApiDashboard { inCenter: number; beds: number; freeBeds: number; sessionsToday: number; followUpsDue: number; admittedToday: number; pendingInvoices?: number; pendingAmount?: number }
+export interface ApiAlert { id: string; pulse: number | null; craving: number | null; note: string | null; patient: { id: string; name: string } }
+export interface ApiFollowUp { id: string; dueDate: string; mode: string; patient: { id: string; name: string; soberSince: string | null } }
+export interface ApiSession { id: string; type: string; title: string | null; startsAt: string; status: string; patient: { id: string; name: string } | null; counsellor: { name: string } | null }
+export interface ApiFamilyVisit { id: string; visitor: string; relation: string; visitAt: string; patient: { id: string; name: string } }
+export interface ApiInvoice { id: string; number: string; total: string; discount: string; status: string; patient: { id: string; name: string }; payments: { amount: string }[] }
+export interface ApiMedicine { id: string; name: string; strength: string | null; total: number; lowStock: boolean }
+
+export const sessionTitle = (s: ApiSession) => s.title || s.patient?.name || `${title(s.type)} session`;
+export const sessionType = (s: ApiSession) => title(s.type);
+export const invoiceDue = (i: ApiInvoice) => Number(i.total) - Number(i.discount) - i.payments.reduce((sum, p) => sum + Number(p.amount), 0);
+export const alertText = (a: ApiAlert) =>
+  [a.pulse != null && `pulse ${a.pulse}`, a.craving != null && `craving ${a.craving}/10`].filter(Boolean).join(", ");

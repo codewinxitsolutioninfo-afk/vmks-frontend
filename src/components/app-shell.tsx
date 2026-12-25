@@ -2,11 +2,14 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Bell, ChevronDown, LogOut, Menu, Search, Leaf, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NAV } from "./nav";
 import { useI18n, type Lang } from "@/lib/i18n";
 import { ROLE_ACCESS, ROLE_LABEL, useRole } from "@/lib/role";
-import { PATIENTS } from "@/lib/mock-data";
+import { can } from "@/lib/permissions";
+import { useApi } from "@/lib/use-api";
+import { alertText, toPatient, type ApiAlert, type ApiDashboard, type ApiMedicine, type ApiPatient } from "@/lib/mappers";
+import type { Patient } from "@/lib/mock-data";
 import { Avatar, StatusBadge, cn } from "./ui";
 import { LIVE, api } from "@/lib/api";
 
@@ -95,11 +98,12 @@ function PatientSearch() {
   const [q, setQ] = useState("");
   const [focus, setFocus] = useState(false);
   const router = useRouter();
-  const results = useMemo(() => {
-    const s = q.trim().toLowerCase().replace(/\s/g, "");
-    if (!s) return [];
-    return PATIENTS.filter((p) => p.name.toLowerCase().replace(/\s/g, "").includes(s) || p.regNo.toLowerCase().includes(s) || p.phone.replace(/\s/g, "").includes(s)).slice(0, 6);
-  }, [q]);
+  // Wait until typing stops, then search the centre's own patients
+  const [term, setTerm] = useState("");
+  useEffect(() => { const id = setTimeout(() => setTerm(q.trim()), 250); return () => clearTimeout(id); }, [q]);
+  const { data, loading, error } = useApi<Patient[]>(term ? `/patients?pageSize=6&q=${encodeURIComponent(term)}` : null, [], (raw: { items: ApiPatient[] }) => raw.items.map(toPatient));
+  const searching = loading || term !== q.trim();
+  const results = searching ? [] : data;
   return (
     <div className="relative w-full max-w-xl">
       <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted" />
@@ -107,9 +111,9 @@ function PatientSearch() {
         onKeyDown={(e) => { if (e.key === "Enter" && results[0]) { router.push(`/patients/${results[0].id}`); setQ(""); } }}
         placeholder={t("search")} aria-label={t("search")}
         className="min-h-11 w-full rounded-xl border border-line bg-soft pl-11 pr-3 text-base placeholder:text-muted focus:border-brand-500 focus:bg-card focus:outline-none" />
-      {focus && q && (
+      {focus && q.trim() && (
         <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-line bg-card shadow-lg">
-          {results.length === 0 ? <p className="p-4 text-muted">No patient found for “{q}”.</p> :
+          {results.length === 0 ? <p className="p-4 text-muted">{searching ? "Searching…" : error || `No patient found for “${q}”.`}</p> :
             results.map((p) => (
               <Link key={p.id} href={`/patients/${p.id}`} onClick={() => setQ("")} className="flex items-center gap-3 px-4 py-2.5 hover:bg-soft">
                 <Avatar name={p.name} hue={p.photoHue} size={36} />
@@ -125,17 +129,26 @@ function PatientSearch() {
 
 const LANGS: { v: Lang; l: string }[] = [{ v: "mr", l: "मराठी" }, { v: "hi", l: "हिंदी" }, { v: "en", l: "EN" }];
 
-const NOTIFS = [
-  { text: "Santosh Kale: pulse 98, tremors reported", tone: "text-red-600", time: "10 min ago" },
-  { text: "Lorazepam 2 mg below reorder level", tone: "text-amber-600", time: "1 hr ago" },
-  { text: "3 follow-up calls due today", tone: "text-brand-700", time: "8:00 AM" },
-  { text: "Payment received from Rajesh Bhosale", tone: "text-emerald-700", time: "Yesterday" },
-];
+/** Bell menu: worked out from the centre's own records. */
+function useNotifications() {
+  const { user } = useRole();
+  const staff = !!user.name && user.role !== "SUPER_ADMIN";
+  const { data: alerts } = useApi<ApiAlert[]>(staff ? "/vitals/alerts" : null, []);
+  const { data: numbers } = useApi<ApiDashboard | null>(staff ? "/reports/dashboard" : null, null);
+  const { data: medicines } = useApi<ApiMedicine[]>(staff && can(user.role, "medicines") ? "/medicines" : null, []);
+  const list = alerts.map((a) => ({ id: a.id, text: `${a.patient.name}: ${alertText(a)}`, tone: "text-red-600", href: `/patients/${a.patient.id}` }));
+  const low = medicines.filter((m) => m.lowStock).length;
+  if (low) list.push({ id: "stock", text: `${low} ${low === 1 ? "medicine is" : "medicines are"} below reorder level`, tone: "text-amber-600", href: "/medicines" });
+  const due = numbers?.followUpsDue ?? 0;
+  if (due && can(user.role, "followUps")) list.push({ id: "follow-ups", text: `${due} ${due === 1 ? "follow-up" : "follow-ups"} due`, tone: "text-brand-700", href: "/follow-ups" });
+  return list;
+}
 
 function TopBar() {
   const { lang, setLang, t } = useI18n();
   const { user } = useRole();
   const router = useRouter();
+  const notifications = useNotifications();
   const [menu, setMenu] = useState<"" | "bell" | "profile">("");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -158,12 +171,13 @@ function TopBar() {
           </select>
           <div className="relative">
             <button aria-label="Notifications" onClick={() => setMenu(menu === "bell" ? "" : "bell")} className="relative rounded-xl p-2.5 hover:bg-soft">
-              <Bell className="size-6" /><span className="absolute right-1.5 top-1.5 size-2.5 rounded-full bg-red-500 ring-2 ring-card" />
+              <Bell className="size-6" />{notifications.length > 0 && <span className="absolute right-1.5 top-1.5 size-2.5 rounded-full bg-red-500 ring-2 ring-card" />}
             </button>
             {menu === "bell" && (
               <div className="absolute right-0 top-full mt-2 w-80 rounded-xl border border-line bg-card p-2 shadow-lg">
                 <p className="px-3 py-2 font-bold">Notifications</p>
-                {NOTIFS.map((n) => <div key={n.text} className="rounded-lg px-3 py-2 hover:bg-soft"><p className={cn("font-semibold", n.tone)}>{n.text}</p><p className="text-sm text-muted">{n.time}</p></div>)}
+                {notifications.map((n) => <Link key={n.id} href={n.href} onClick={() => setMenu("")} className={cn("block rounded-lg px-3 py-2 font-semibold hover:bg-soft", n.tone)}>{n.text}</Link>)}
+                {!notifications.length && <p className="px-3 py-2 text-muted">Nothing new.</p>}
               </div>
             )}
           </div>
