@@ -1,15 +1,35 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Button, Card, Field, Input, PageHeader, Select, Textarea, cn } from "@/components/ui";
-import { useToast } from "@/components/toast";
+import { Button, Card, DataState, Field, Input, Modal, PageHeader, Select, Table, Td, Textarea, cn } from "@/components/ui";
+import { api } from "@/lib/api";
+import { useApi, useSave, type CenterSettings } from "@/lib/use-api";
 import { useI18n, type Lang } from "@/lib/i18n";
-import { ROLE_LABEL, ROLES, useRole } from "@/lib/role";
-import { PERMISSIONS, type ModuleKey } from "@/lib/permissions";
+import { useRole } from "@/lib/role";
+import { PERMISSIONS, ROLE_LABEL, ROLES, type ModuleKey } from "@/lib/permissions";
 import { NAV } from "@/components/nav";
 import { PlanCard } from "./plan-card";
 
+const FEES: [keyof CenterSettings, string][] = [["feeAdmission", "Admission & registration"], ["feeMonthlyStay", "Residential stay (per month)"], ["feeDetoxPerDay", "Detox unit (per day)"], ["feeOpdSession", "OPD counselling session"]];
+const DETAILS: (keyof CenterSettings)[] = ["centerName", "centerRegNo", "centerPhone", "centerAddress", "upiId", "gstin"];
+type AuditRow = { id: string; action: string; entity: string; createdAt: string; user: { name: string } | null };
+
 export default function SettingsPage() {
-  const toast = useToast();
+  const { saving, save } = useSave();
+  const settings = useApi<Partial<CenterSettings>>("/settings", {});
+  const [edits, setEdits] = useState<Partial<CenterSettings>>({});
+  const value = (k: keyof CenterSettings) => edits[k] ?? settings.data[k] ?? "";
+  const input = (k: keyof CenterSettings) => ({ value: value(k), onChange: (e: { target: { value: string } }) => setEdits({ ...edits, [k]: e.target.value }) });
+  const [showLog, setShowLog] = useState(false);
+  const log = useApi<AuditRow[]>(showLog ? "/settings/audit-log" : null, []);
+  const upiOk = !value("upiId") || /^[\w.-]+@[\w.-]+$/.test(value("upiId").trim());
+
+  async function saveKeys(keys: (keyof CenterSettings)[], done: string) {
+    const json = Object.fromEntries(keys.map((k) => [k, value(k).trim()]));
+    const ok = await save(async () => { await api("/settings", { method: "PUT", json }); await settings.reload(); }, done);
+    if (!ok) return;
+    setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !keys.includes(k as keyof CenterSettings))));
+    if (json.centerName && user.center) setUser({ ...user, center: { ...user.center, name: json.centerName } });
+  }
   const { lang, setLang, t } = useI18n();
   const { user, setUser } = useRole();
   const [dark, setDark] = useState(false);
@@ -21,15 +41,17 @@ export default function SettingsPage() {
       <PageHeader title="Settings" />
       <div className="grid gap-6 xl:grid-cols-2">
         <Card title="Centre details">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Centre name" className="sm:col-span-2"><Input defaultValue="Vyasan Mukti Kendra" /></Field>
-            <Field label="Registration no"><Input defaultValue="MH/PUNE/DA/2019/0142" /></Field>
-            <Field label="Phone"><Input defaultValue="020 2545 1234" /></Field>
-            <Field label="Address" className="sm:col-span-2"><Textarea defaultValue="Survey No. 42, Near Ganesh Mandir, Kothrud, Pune 411038" /></Field>
-            <Field label="UPI ID for payments"><Input defaultValue="vyasanmukti@upi" /></Field>
-            <Field label="GSTIN (optional)"><Input /></Field>
-          </div>
-          <Button className="mt-5" onClick={() => toast("Saved")}>Save</Button>
+          <DataState of={[settings]} empty={false}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Centre name" required className="sm:col-span-2"><Input {...input("centerName")} /></Field>
+              <Field label="Registration no"><Input {...input("centerRegNo")} /></Field>
+              <Field label="Phone"><Input inputMode="tel" {...input("centerPhone")} /></Field>
+              <Field label="Address" className="sm:col-span-2" hint="Printed on receipts"><Textarea {...input("centerAddress")} /></Field>
+              <Field label="UPI ID for payments" hint={upiOk ? "Patients pay to this ID. Please check it carefully." : "Write it like name@bank"}><Input {...input("upiId")} /></Field>
+              <Field label="GSTIN (optional)"><Input {...input("gstin")} /></Field>
+            </div>
+            <Button className="mt-5" disabled={saving || !value("centerName").trim() || !upiOk} onClick={() => saveKeys(DETAILS, "Centre details saved")}>Save</Button>
+          </DataState>
         </Card>
         <PlanCard />
         <Card title="Display">
@@ -44,21 +66,15 @@ export default function SettingsPage() {
           </div>
         </Card>
         <Card title="Fees">
-          <div className="grid gap-4 sm:grid-cols-2">
-            {[["Admission & registration", 2000], ["Residential stay (per month)", 18000], ["Detox unit (per day)", 1200], ["OPD counselling session", 500]].map(([l, v]) => (
-              <Field key={l as string} label={`${l} (₹)`}><Input type="number" defaultValue={v as number} /></Field>
-            ))}
-          </div>
-          <Button className="mt-5" onClick={() => toast("Fees updated")}>Save</Button>
+          <DataState of={[settings]} empty={false}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {FEES.map(([k, l]) => <Field key={k} label={`${l} (₹)`}><Input type="number" min={0} {...input(k)} /></Field>)}
+            </div>
+            <Button className="mt-5" disabled={saving} onClick={() => saveKeys(FEES.map(([k]) => k), "Fees updated")}>Save</Button>
+          </DataState>
         </Card>
         <Card title="Roles and permissions" className="xl:col-span-2">
           <p className="mb-3">Hierarchy: <b>Admin</b> → <b>Accountant / Partner</b> → <b>Doctor</b> → <b>Counsellor</b> and <b>Nurse</b>. Full = add, edit, delete · Edit = add and edit · View = read only.</p>
-          <p className="mb-3 text-muted">Demo: switch role to see each menu. Currently: <b className="text-ink">{ROLE_LABEL[user.role]}</b></p>
-          <div className="mb-4 flex flex-wrap gap-2">
-            {ROLES.map((r) => (
-              <button key={r} onClick={() => setUser({ ...user, role: r })} className={cn("min-h-11 rounded-xl border px-4 font-semibold", user.role === r ? "border-brand-600 bg-brand-600 text-white" : "border-line")}>{ROLE_LABEL[r]}</button>
-            ))}
-          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left">
               <thead><tr className="text-muted"><th className="py-2 pr-4">Menu</th>{ROLES.map((r) => <th key={r} className="px-2 py-2 text-center">{ROLE_LABEL[r]}</th>)}</tr></thead>
@@ -70,11 +86,18 @@ export default function SettingsPage() {
             </table>
           </div>
         </Card>
-        <Card title="Data & backup" className="xl:col-span-2">
-          <p className="text-muted">Daily automatic backup of the MySQL database is set up from your hosting panel. Every change to patient records is saved in the audit log.</p>
-          <div className="mt-4 flex flex-wrap gap-3"><Button variant="secondary" onClick={() => toast("Backup started")}>Back up now</Button><Button variant="secondary" onClick={() => toast("Audit log opened")}>View audit log</Button></div>
+        <Card title="Change history" className="xl:col-span-2">
+          <p className="mb-4 text-muted">Every sign-in and change to a record is saved with the staff member&apos;s name and time.</p>
+          <Button variant="secondary" onClick={() => setShowLog(true)}>View change history</Button>
         </Card>
       </div>
+      <Modal open={showLog} onClose={() => setShowLog(false)} title="Change history (last 200)" wide>
+        <DataState of={[log]} empty={!log.data.length && "Nothing recorded yet."}>
+          <Table head={["When", "Who", "Action", "Record"]}>
+            {log.data.map((r) => <tr key={r.id}><Td className="whitespace-nowrap">{new Date(r.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</Td><Td>{r.user?.name ?? "—"}</Td><Td>{r.action}</Td><Td>{r.entity}</Td></tr>)}
+          </Table>
+        </DataState>
+      </Modal>
     </div>
   );
 }

@@ -4,13 +4,13 @@ import { useState } from "react";
 import { ArrowLeft, Phone, BedDouble, Upload, FileText, Pencil, Trash2, Plus, Award, Camera } from "lucide-react";
 import { Avatar, Badge, Button, ButtonLink, Card, ConfirmDialog, Field, Input, Modal, Progress, Select, StatusBadge, Table, Tabs, Td, Textarea, cn } from "@/components/ui";
 import { useToast } from "@/components/toast";
-import { daysSince, fmtDate, inr } from "@/lib/mock-data";
+import { daysSince, fmtDate, inr } from "@/lib/format";
 import { api, ApiError } from "@/lib/api";
 import { prepareFile, uploadPatientFile } from "@/lib/patient-files";
 import { can } from "@/lib/permissions";
 import { useRole } from "@/lib/role";
 import { useApi } from "@/lib/use-api";
-import { demoProfile, toProfile, type ApiPatientDetail, type ProfileData } from "@/lib/mappers";
+import { toProfile, type ApiPatientDetail, type ProfileData } from "@/lib/mappers";
 
 const TABS = ["Overview", "Assessment", "Treatment", "Sessions", "Vitals", "Medicines", "Billing", "Family", "Documents"];
 const MILESTONES = [1, 7, 30, 60, 90, 180, 365];
@@ -32,8 +32,7 @@ const auditRisk = (s: number) => (s >= 20 ? "Severe" : s >= 16 ? "High" : s >= 8
 const invoiceStatus = (i: { total: number; paid: number }) => (i.paid >= i.total ? "Paid" : i.paid > 0 ? "Partial" : "Unpaid");
 
 export default function PatientProfile({ id }: { id: string }) {
-  // Live: GET /api/patients/:id from the backend. Demo: sample data.
-  const { data, loading, error, reload, live } = useApi<ProfileData | undefined>(`/patients/${id}`, demoProfile(id), (raw: ApiPatientDetail) => toProfile(raw));
+  const { data, loading, error, reload } = useApi<ProfileData | undefined>(`/patients/${id}`, undefined, (raw: ApiPatientDetail) => toProfile(raw));
   if (loading && !data) return <p className="py-10 text-center text-muted">Loading patient…</p>;
   if (!data) return (
     <div className="space-y-4 py-10 text-center">
@@ -41,10 +40,10 @@ export default function PatientProfile({ id }: { id: string }) {
       <Link href="/patients" className="font-semibold text-brand-700">Back to patients</Link>
     </div>
   );
-  return <Profile id={id} data={data} live={live} reload={reload} />;
+  return <Profile id={id} data={data} reload={reload} />;
 }
 
-function Profile({ id, data, live, reload }: { id: string; data: ProfileData; live: boolean; reload: () => Promise<void> }) {
+function Profile({ id, data, reload }: { id: string; data: ProfileData; reload: () => Promise<void> }) {
   const { p, plan, vitals, invoices } = data;
   const toast = useToast();
   const [tab, setTab] = useState("Overview");
@@ -53,8 +52,7 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
   const [confirmDoc, setConfirmDoc] = useState<string | null>(null);
   const [auditNotes, setAuditNotes] = useState("");
   const [saving, setSaving] = useState(false);
-  const [demoDocs, setDemoDocs] = useState(data.docs);
-  const docs = live ? data.docs : demoDocs;
+  const docs = data.docs;
   const [uploading, setUploading] = useState(false);
   const [fileError, setFileError] = useState("");
   const [aadhaar, setAadhaar] = useState("");
@@ -69,11 +67,6 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
     input.value = ""; // so the same file can be chosen again after an error
     if (!file) return;
     setFileError("");
-    if (!live) {
-      if (kind === "PHOTO") return toast("Photos are saved only in the live app");
-      setDemoDocs([...demoDocs, { id: String(Date.now()), title: file.name, date: new Date().toISOString().slice(0, 10), size: `${Math.round(file.size / 1024)} KB` }]);
-      return toast("Document uploaded");
-    }
     setUploading(true);
     try {
       await uploadPatientFile(id, kind, await prepareFile(file, kind), kind === "CONSENT" ? file.name.slice(0, 150) : undefined);
@@ -89,7 +82,6 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
   async function deleteDoc() {
     const doc = docs.find((d) => d.id === confirmDoc);
     if (!doc) return;
-    if (!live) { setDemoDocs(demoDocs.filter((d) => d !== doc)); return toast("Document deleted"); }
     try {
       await api(`/patients/${id}/files/${doc.url!.split("/").pop()}`, { method: "DELETE" });
       toast("Document deleted");
@@ -105,7 +97,6 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
   }
 
   async function saveAudit() {
-    if (!live) { setShowAudit(false); toast(`Assessment saved: ${auditScore} (${auditRisk(auditScore)})`); return; }
     setSaving(true);
     try {
       // POST /api/assessments: the backend works out the score and risk level from the answers
@@ -173,7 +164,7 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
           <Card title="Personal details">
             <dl className="grid grid-cols-[140px_1fr] gap-y-2">
               <dt className="text-muted">Mobile</dt><dd>{p.phone || "—"}</dd>
-              <dt className="text-muted">Aadhaar</dt><dd>{aadhaar ? aadhaar.replace(/(\d{4})(?=\d)/g, "$1 ") : p.aadhaarLast4 ? `XXXX XXXX ${p.aadhaarLast4}` : "—"}{live && isAdmin && p.aadhaarLast4 && <button onClick={() => (aadhaar ? setAadhaar("") : showAadhaar())} className="ml-3 font-semibold text-brand-700">{aadhaar ? "Hide" : "Show"}</button>}</dd>
+              <dt className="text-muted">Aadhaar</dt><dd>{aadhaar ? aadhaar.replace(/(\d{4})(?=\d)/g, "$1 ") : p.aadhaarLast4 ? `XXXX XXXX ${p.aadhaarLast4}` : "—"}{isAdmin && p.aadhaarLast4 && <button onClick={() => (aadhaar ? setAadhaar("") : showAadhaar())} className="ml-3 font-semibold text-brand-700">{aadhaar ? "Hide" : "Show"}</button>}</dd>
               <dt className="text-muted">Address</dt><dd>{p.address || "—"}</dd>
               <dt className="text-muted">Doctor</dt><dd>{p.doctor || "—"}</dd>
               <dt className="text-muted">Admitted</dt><dd>{fmtDate(p.admitDate)}</dd>
@@ -288,7 +279,7 @@ function Profile({ id, data, live, reload }: { id: string; data: ProfileData; li
           <ul className="divide-y divide-line">
             {docs.map((d) => (
               <li key={d.id} className="flex items-center gap-3 py-3"><FileText className="size-6 text-brand-600" /><span className="flex-1">{d.url ? <a href={d.url} target="_blank" rel="noreferrer" className="block font-semibold text-brand-700">{d.title}</a> : <span className="block font-semibold">{d.title}</span>}<span className="text-sm text-muted">{fmtDate(d.date)}{d.size && ` · ${d.size}`}</span></span>
-                {(!live || isAdmin) && <button aria-label={`Delete ${d.title}`} onClick={() => setConfirmDoc(d.id)} className="rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 className="size-5" /></button>}</li>
+                {isAdmin && <button aria-label={`Delete ${d.title}`} onClick={() => setConfirmDoc(d.id)} className="rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 className="size-5" /></button>}</li>
             ))}
             {!docs.length && <li className="py-3 text-muted">No documents uploaded. Add the signed consent form here.</li>}
           </ul>

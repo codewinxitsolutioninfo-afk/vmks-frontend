@@ -9,9 +9,9 @@ import { ROLE_ACCESS, ROLE_LABEL, useRole } from "@/lib/role";
 import { can } from "@/lib/permissions";
 import { useApi } from "@/lib/use-api";
 import { alertText, toPatient, type ApiAlert, type ApiDashboard, type ApiMedicine, type ApiPatient } from "@/lib/mappers";
-import type { Patient } from "@/lib/mock-data";
+import type { Patient } from "@/lib/format";
 import { Avatar, StatusBadge, cn } from "./ui";
-import { LIVE, api } from "@/lib/api";
+import { api } from "@/lib/api";
 
 function useNav() {
   const { user } = useRole();
@@ -190,7 +190,7 @@ function TopBar() {
             {menu === "profile" && (
               <div className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-line bg-card p-2 shadow-lg">
                 <Link href="/settings" className="block rounded-lg px-3 py-2.5 font-semibold hover:bg-soft">{t("settings")}</Link>
-                <button onClick={async () => { if (LIVE) await api("/auth/logout", { method: "POST" }).catch(() => {}); router.push("/login"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 font-semibold text-red-600 hover:bg-soft"><LogOut className="size-5" />{t("logout")}</button>
+                <button onClick={async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); localStorage.removeItem("vm-user"); router.push("/login"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 font-semibold text-red-600 hover:bg-soft"><LogOut className="size-5" />{t("logout")}</button>
               </div>
             )}
           </div>

@@ -35,8 +35,6 @@ You already installed Node.js when running the app locally. Open Terminal (**Ctr
    | Name | Value |
    |---|---|
    | `NEXT_PUBLIC_API_URL` | your backend URL, e.g. `https://api.yourdomain.com` (no `/` at the end, no `/api`) |
-   | `NEXT_PUBLIC_UPI_ID` | your UPI ID, e.g. `vyasanmukti@upi` |
-   | `NEXT_PUBLIC_CENTER_NAME` | `Vyasan Mukti Kendra` |
 
    Tick all environments (Production, Preview, Development) and **Save**.
 5. Back in the Terminal, publish the real version (this picks up the settings above):
@@ -70,6 +68,6 @@ You already installed Node.js when running the app locally. Open Terminal (**Ctr
 
 ## If something goes wrong
 
-- **Pages show sample/demo data, not your data**: `NEXT_PUBLIC_API_URL` is missing. Add it, then redeploy (Way A: `npx vercel --prod`; Way B: Vercel > Deployments > ... > **Redeploy**). Changing it always needs a redeploy.
+- **Every page says the website is not connected to the server**: `NEXT_PUBLIC_API_URL` is missing. Add it, then redeploy (Way A: `npx vercel --prod`; Way B: Vercel > Deployments > ... > **Redeploy**). Changing it always needs a redeploy.
 - **Login says "Something went wrong" or nothing happens**: open your backend URL + `/health` in the browser. If that fails, the backend is down. If it works, check `FRONTEND_URL` on Hostinger matches your Vercel address exactly.
 - **Login works on the computer but not on iPhone**: use your own domain (section above).

@@ -1,32 +1,27 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { BedDouble, LogIn, LogOut } from "lucide-react";
+import { useState } from "react";
+import { BedDouble, Plus, LogIn, LogOut } from "lucide-react";
 import { Avatar, Button, Card, Field, Input, Modal, PageHeader, Select, StatusBadge, Table, Td, Textarea, cn } from "@/components/ui";
-import { useToast } from "@/components/toast";
-import { PATIENTS as DEMO_PATIENTS, daysAgo, daysFromNow, daysSince, fmtDate } from "@/lib/mock-data";
-import { api, ApiError } from "@/lib/api";
-import { useApi } from "@/lib/use-api";
-import { demoAdmissionRows, demoBeds, toAdmissionRows, toBeds, toPatient, type AdmissionRow, type ApiAdmission, type ApiPatient, type ApiWard, type BedView } from "@/lib/mappers";
+import { daysAgo, daysFromNow, daysSince, fmtDate } from "@/lib/format";
+import { api } from "@/lib/api";
+import { useAccess, useApi, usePatients, useSave } from "@/lib/use-api";
+import { toAdmissionRows, toBeds, type AdmissionRow, type ApiAdmission, type ApiWard, type BedView } from "@/lib/mappers";
 
 const DISCHARGE_TYPES = ["Treatment completed", "Against medical advice", "Referred to hospital", "Transferred to OPD"];
 const STAYS = [30, 60, 90];
 
 export default function AdmissionsPage() {
-  const toast = useToast();
-  // Live: beds, admissions and patients from the backend. Demo: sample data kept in this page.
-  const bedsApi = useApi("/admissions/beds", demoBeds(), (raw: ApiWard[]) => toBeds(raw));
-  const rowsApi = useApi("/admissions", demoAdmissionRows(), (raw: ApiAdmission[]) => toAdmissionRows(raw));
-  const patientsApi = useApi("/patients?pageSize=200", DEMO_PATIENTS, (raw: { items: ApiPatient[] }) => raw.items.map(toPatient));
-  const live = bedsApi.live;
-
-  const [beds, setBeds] = useState<BedView[]>(bedsApi.data);
-  const [rows, setRows] = useState<AdmissionRow[]>(rowsApi.data);
-  useEffect(() => setBeds(bedsApi.data), [bedsApi.data]);
-  useEffect(() => setRows(rowsApi.data), [rowsApi.data]);
+  const { saving, save } = useSave();
+  const may = useAccess();
+  const bedsApi = useApi<BedView[]>("/admissions/beds", [], (raw: ApiWard[]) => toBeds(raw));
+  const rowsApi = useApi<AdmissionRow[]>("/admissions", [], (raw: ApiAdmission[]) => toAdmissionRows(raw));
+  const patientsApi = usePatients();
+  const beds = bedsApi.data;
+  const rows = rowsApi.data;
+  const [ward, setWard] = useState<{ name: string; prefix: string; beds: number; gender: string } | null>(null);
 
   const [sel, setSel] = useState<BedView | null>(null);
-  const [saving, setSaving] = useState(false);
   // Admit form
   const [admitId, setAdmitId] = useState("");
   const [admitDate, setAdmitDate] = useState(daysAgo(0));
@@ -38,7 +33,7 @@ export default function AdmissionsPage() {
   const [followUp, setFollowUp] = useState(daysFromNow(7));
 
   const wards = Array.from(new Set(beds.map((b) => b.ward)));
-  const isFree = (b: BedView) => !b.patient && !b.occupiedByOther;
+  const isFree = (b: BedView) => !b.patient;
   const free = beds.filter(isFree).length;
   const inBed = new Set(beds.map((b) => b.patient?.id).filter(Boolean));
   const waiting = patientsApi.data.filter((p) => p.status !== "Admitted" && !inBed.has(p.id));
@@ -52,39 +47,30 @@ export default function AdmissionsPage() {
   async function admit() {
     if (!sel || !admitId) return;
     const name = waiting.find((p) => p.id === admitId)?.name ?? "Patient";
-    if (live) {
-      setSaving(true);
-      try {
-        await api("/admissions", { method: "POST", json: { patientId: admitId, bedId: sel.id, type: "IPD", admitDate, expectedDays: stay, reason: reason || undefined } });
-        await reloadAll();
-      } catch (e) {
-        toast(e instanceof ApiError ? e.message : "Could not admit the patient"); setSaving(false); return;
-      }
-      setSaving(false);
-    } else {
-      const p = DEMO_PATIENTS.find((x) => x.id === admitId)!;
-      setBeds(beds.map((b) => (b.id === sel.id ? { ...b, patient: { id: p.id, name: p.name, regNo: p.regNo, admitDate, hue: p.photoHue } } : b)));
-    }
-    toast(`${name} admitted to bed ${sel.label}`); setSel(null);
+    const ok = await save(async () => {
+      await api("/admissions", { method: "POST", json: { patientId: admitId, bedId: sel.id, type: "IPD", admitDate, expectedDays: stay, reason: reason || undefined } });
+      await reloadAll();
+    }, `${name} admitted to bed ${sel.label}`);
+    if (ok) setSel(null);
   }
 
   async function discharge() {
-    if (!sel) return;
-    if (live) {
-      if (!sel.admissionId) return;
-      setSaving(true);
-      try {
-        const note = [dischargeType, summary.trim()].filter(Boolean).join(". ");
-        await api(`/admissions/${sel.admissionId}/discharge`, { method: "POST", json: { dischargeNote: note, firstFollowUp: followUp || undefined } });
-        await reloadAll();
-      } catch (e) {
-        toast(e instanceof ApiError ? e.message : "Could not discharge the patient"); setSaving(false); return;
-      }
-      setSaving(false);
-    } else {
-      setBeds(beds.map((b) => (b.id === sel.id ? { ...b, patient: undefined, occupiedByOther: false } : b)));
-    }
-    toast(`Bed ${sel.label} is now free`); setSel(null);
+    if (!sel?.admissionId) return;
+    const note = [dischargeType, summary.trim()].filter(Boolean).join(". ");
+    const ok = await save(async () => {
+      await api(`/admissions/${sel.admissionId}/discharge`, { method: "POST", json: { dischargeNote: note, firstFollowUp: followUp || undefined } });
+      await reloadAll();
+    }, `Bed ${sel.label} is now free`);
+    if (ok) setSel(null);
+  }
+
+  async function addWard() {
+    if (!ward) return;
+    const ok = await save(async () => {
+      await api("/admissions/wards", { method: "POST", json: { ...ward, gender: ward.gender || undefined } });
+      await bedsApi.reload();
+    }, `${ward.name} added with ${ward.beds} beds`);
+    if (ok) setWard(null);
   }
 
   const loading = bedsApi.loading || rowsApi.loading;
@@ -92,7 +78,8 @@ export default function AdmissionsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Admissions & beds" subtitle={`${beds.length - free} occupied · ${free} free · tap a bed to admit or discharge`} />
+      <PageHeader title="Admissions & beds" subtitle={`${beds.length - free} occupied · ${free} free · tap a bed to admit or discharge`}
+        actions={may("admissions", "full") && <Button onClick={() => setWard({ name: "", prefix: "", beds: 10, gender: "" })}><Plus className="size-5" />Add ward</Button>} />
       <div className="flex flex-wrap gap-4 text-[15px]">
         <span className="flex items-center gap-2"><span className="size-4 rounded bg-emerald-500" />Free</span>
         <span className="flex items-center gap-2"><span className="size-4 rounded bg-slate-400" />Occupied</span>
@@ -100,7 +87,7 @@ export default function AdmissionsPage() {
       </div>
       {loading && <p className="text-center text-muted">Loading beds…</p>}
       {error && <p className="rounded-xl bg-red-50 p-3 text-center font-semibold text-red-700">{error}</p>}
-      {!loading && !error && !beds.length && <Card><p className="text-muted">No wards or beds yet. An Admin can add wards from the backend (POST /api/admissions/wards) or by running the seed.</p></Card>}
+      {!loading && !error && !beds.length && <Card><p className="text-muted">No wards or beds yet. {may("admissions", "full") ? "Tap Add ward to create the first one." : "Ask your Admin to add them."}</p></Card>}
 
       {wards.map((w) => {
         const wb = beds.filter((b) => b.ward === w);
@@ -127,7 +114,7 @@ export default function AdmissionsPage() {
       })}
 
       <Card title="Recent admissions and discharges">
-        {rows.length ? <Table head={["Patient", "Type", "Bed", "Admitted", "Days", "Status"]}>
+        {rowsApi.loading || rowsApi.error ? null : rows.length ? <Table head={["Patient", "Type", "Bed", "Admitted", "Days", "Status"]}>
           {rows.map((r) => (
             <tr key={r.id}>
               <Td><Link href={`/patients/${r.patientId}`} className="flex items-center gap-3 font-semibold"><Avatar name={r.name} hue={r.hue} size={36} />{r.name}</Link></Td>
@@ -140,8 +127,8 @@ export default function AdmissionsPage() {
 
       <Modal open={!!sel} onClose={() => setSel(null)} title={sel ? `Bed ${sel.label} · ${sel.ward}` : ""}
         footer={sel && !isFree(sel)
-          ? <><Button variant="secondary" onClick={() => setSel(null)}>Close</Button>{sel.patient && <Button variant="danger" onClick={discharge} disabled={saving}><LogOut className="size-5" />{saving ? "Saving…" : "Discharge"}</Button>}</>
-          : <><Button variant="secondary" onClick={() => setSel(null)}>Cancel</Button><Button onClick={admit} disabled={!admitId || saving}><LogIn className="size-5" />{saving ? "Saving…" : "Admit"}</Button></>}>
+          ? <><Button variant="secondary" onClick={() => setSel(null)}>Close</Button>{may("admissions", "edit") && <Button variant="danger" onClick={discharge} disabled={saving}><LogOut className="size-5" />{saving ? "Saving…" : "Discharge"}</Button>}</>
+          : <><Button variant="secondary" onClick={() => setSel(null)}>Cancel</Button><Button onClick={admit} disabled={!admitId || !admitDate || saving || !may("admissions", "edit")}><LogIn className="size-5" />{saving ? "Saving…" : "Admit"}</Button></>}>
         {sel && !isFree(sel) ? (
           sel.patient ? (
             <div className="space-y-4">
@@ -151,7 +138,7 @@ export default function AdmissionsPage() {
               <Field label="First follow-up date" hint="A follow-up call is booked for this date."><Input type="date" value={followUp} onChange={(e) => setFollowUp(e.target.value)} /></Field>
               <Link href={`/patients/${sel.patient.id}`} className="font-semibold text-brand-700">Open full profile</Link>
             </div>
-          ) : <p className="text-muted">Occupied by an earlier resident (not in demo data).</p>
+          ) : null
         ) : (
           <div className="space-y-4">
             <Field label="Patient" required hint="Patients who are not admitted right now are listed. Register new patients first.">
@@ -162,6 +149,18 @@ export default function AdmissionsPage() {
               <Field label="Expected stay"><Select options={STAYS.map((d) => ({ value: String(d), label: `${d} days` }))} value={String(stay)} onChange={(e) => setStay(Number(e.target.value))} /></Field>
             </div>
             <Field label="Reason for admission"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!ward} onClose={() => setWard(null)} title="Add ward"
+        footer={<><Button variant="secondary" onClick={() => setWard(null)}>Cancel</Button><Button onClick={addWard} disabled={saving || !ward || ward.name.trim().length < 2 || !ward.prefix.trim() || !(ward.beds > 0)}>{saving ? "Saving…" : "Add ward"}</Button></>}>
+        {ward && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Ward name" required className="sm:col-span-2"><Input value={ward.name} onChange={(e) => setWard({ ...ward, name: e.target.value })} /></Field>
+            <Field label="Bed letter" required hint={`Beds will be ${ward.prefix || "A"}-1, ${ward.prefix || "A"}-2…`}><Input maxLength={3} value={ward.prefix} onChange={(e) => setWard({ ...ward, prefix: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Number of beds" required><Input type="number" min={1} max={100} value={ward.beds || ""} onChange={(e) => setWard({ ...ward, beds: +e.target.value })} /></Field>
+            <Field label="For"><Select value={ward.gender} onChange={(e) => setWard({ ...ward, gender: e.target.value })} options={[{ value: "", label: "Everyone" }, { value: "MALE", label: "Men" }, { value: "FEMALE", label: "Women" }]} /></Field>
           </div>
         )}
       </Modal>

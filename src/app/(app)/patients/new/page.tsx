@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Upload, Camera } from "lucide-react";
 import { Button, ButtonLink, Card, Field, Input, PageHeader, Select, Textarea, cn } from "@/components/ui";
 import { useToast } from "@/components/toast";
-import { LIVE, api, ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { prepareFile, uploadPatientFile } from "@/lib/patient-files";
-import { isoDate } from "@/lib/mock-data";
+import { isoDate } from "@/lib/format";
 
 const STEPS = ["Personal", "Guardian", "Addiction history", "Medical", "Consent"];
 type Form = Record<string, string>;
@@ -78,7 +78,6 @@ export default function NewPatientPage() {
     setInvalid(wrong);
     if (missing.length || Object.keys(wrong).length) return;
     if (step < STEPS.length - 1) return setStep(step + 1);
-    if (!LIVE) { localStorage.removeItem(KEY); toast("Patient registered: VMK-2026-115"); return router.push("/patients"); }
     // An old saved draft can hold a value from before these checks: go back to the step that needs fixing
     const badStep = STEPS.findIndex((_, i) => Object.keys(check(i, f)).length > 0);
     if (badStep >= 0) { setInvalid(check(badStep, f)); return setStep(badStep); }

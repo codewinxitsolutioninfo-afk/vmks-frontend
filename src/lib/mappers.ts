@@ -1,6 +1,7 @@
 // Convert backend records to the shapes the pages use.
 import { API_URL } from "./api";
-import { ASSESSMENTS, BEDS, PATIENTS, daysAgo, DOCUMENTS, FAMILY_VISITS, INVOICES, MEDICINES, PRESCRIPTIONS, SESSIONS, TREATMENT_PLANS, VITALS, fmtDate, getPatient, invoiceTotal, isoDate, type Patient, type PatientStatus } from "./mock-data";
+import type { CenterRole } from "./permissions";
+import { fmtDate, isoDate, type Patient, type PatientStatus } from "./format";
 
 const STATUS: Record<string, PatientStatus> = { ADMITTED: "Admitted", OPD: "OPD", DISCHARGED: "Discharged", RELAPSED: "Relapsed", FOLLOW_UP: "Follow-up" };
 
@@ -42,7 +43,7 @@ export interface ApiPatientDetail extends ApiPatient {
   consents: { id: string; title: string; fileUrl: string; signedDate: string }[];
 }
 
-/** Everything the profile page shows, in one shape for both live and demo data. */
+/** Everything the profile page shows. */
 export interface ProfileData {
   p: Patient;
   assessments: { id: string; type: string; score: number; risk: string; date: string; by: string }[];
@@ -57,9 +58,9 @@ export interface ProfileData {
 
 export const day = (d?: string | null) => (d ? isoDate(new Date(d)) : undefined);
 export const time = (d: string) => new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
-const title = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
+export const title = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 // "1-0-1" means morning, afternoon, night
-const slotsFor = (dose: string) => {
+export const slotsFor = (dose: string) => {
   const m = dose.match(/^(\d)-(\d)-(\d)$/);
   if (!m) return ["Morning"];
   return (["Morning", "Afternoon", "Night"] as const).filter((_, i) => m[i + 1] !== "0");
@@ -105,30 +106,6 @@ export function toProfile(d: ApiPatientDetail): ProfileData {
   };
 }
 
-/** Same shape built from the sample data, for demo mode. */
-export function demoProfile(id: string): ProfileData | undefined {
-  const p = getPatient(id);
-  if (!p) return undefined;
-  const plan = TREATMENT_PLANS.find((t) => t.patientId === id);
-  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  return {
-    p,
-    assessments: ASSESSMENTS.filter((a) => a.patientId === id),
-    plan: plan && { ...plan },
-    vitals: VITALS.filter((v) => v.patientId === id).map((v) => ({ ...v, id: v.date })),
-    prescriptions: PRESCRIPTIONS.filter((r) => r.patientId === id).map((r) => {
-      const m = MEDICINES.find((x) => x.id === r.medicineId)!;
-      return { id: r.id, name: `${m.name} ${m.strength}`.trim(), dose: r.dose, days: r.days, slots: r.slots, given: r.given };
-    }),
-    invoices: INVOICES.filter((i) => i.patientId === id).map((i) => ({ id: i.id, number: i.number, date: i.date, total: invoiceTotal(i), paid: i.paid })),
-    visits: FAMILY_VISITS.filter((v) => v.patientId === id),
-    sessions: SESSIONS.filter((s) => s.patientId === id || s.type === "Group").map((s) => ({
-      id: s.id, when: `${days[s.day]} ${s.start}`, title: s.title, type: s.type, counsellor: s.counsellor, duration: s.duration, status: s.status,
-    })),
-    docs: DOCUMENTS.filter((d) => d.patientId === id),
-  };
-}
-
 // ---------- Admissions & beds (GET /api/admissions/beds, GET /api/admissions) ----------
 
 export interface ApiWard {
@@ -136,15 +113,14 @@ export interface ApiWard {
   beds: { id: string; number: string; admissions: { id: string; admitDate: string; patient: { id: string; name: string; regNo: string } }[] }[];
 }
 export interface ApiAdmission {
-  id: string; type: string; admitDate: string; dischargeDate: string | null;
+  id: string; type: string; admitDate: string; dischargeDate: string | null; dischargeNote: string | null;
   patient: ApiPatient; bed: { number: string; ward: { name: string } } | null;
 }
 
-/** One bed tile. `admissionId` is needed to discharge in live mode. */
+/** One bed tile. `admissionId` is needed to discharge. */
 export interface BedView {
   id: string; label: string; ward: string; admissionId?: string;
   patient?: { id: string; name: string; regNo: string; admitDate?: string; hue: number };
-  occupiedByOther?: boolean; // demo only: an earlier resident not in the sample list
 }
 export interface AdmissionRow { id: string; patientId: string; name: string; hue: number; type: string; bed?: string; admitDate: string; dischargeDate?: string; status: PatientStatus }
 
@@ -166,31 +142,26 @@ export const toAdmissionRows = (list: ApiAdmission[]): AdmissionRow[] =>
     admitDate: day(a.admitDate)!, dischargeDate: day(a.dischargeDate), status: STATUS[a.patient.status] ?? "OPD",
   }));
 
-export const demoBeds = (): BedView[] =>
-  BEDS.map((b) => {
-    const p = b.patientId && b.patientId !== "other" ? getPatient(b.patientId) : undefined;
-    return {
-      id: b.id, label: b.id, ward: b.ward, occupiedByOther: b.patientId === "other",
-      patient: p && { id: p.id, name: p.name, regNo: p.regNo, admitDate: p.admitDate, hue: p.photoHue },
-    };
-  });
-
-export const demoAdmissionRows = (): AdmissionRow[] =>
-  PATIENTS.filter((p) => p.admitDate || p.status === "Discharged").map((p) => ({
-    id: p.id, patientId: p.id, name: p.name, hue: p.photoHue, type: p.bed ? "IPD" : "OPD", bed: p.bed,
-    admitDate: p.admitDate ?? daysAgo(96), status: p.status,
-  }));
-
 // ---------- Dashboard and top bar ----------
 
 export interface ApiDashboard { inCenter: number; beds: number; freeBeds: number; sessionsToday: number; followUpsDue: number; admittedToday: number; pendingInvoices?: number; pendingAmount?: number }
 export interface ApiAlert { id: string; pulse: number | null; craving: number | null; note: string | null; patient: { id: string; name: string } }
-export interface ApiFollowUp { id: string; dueDate: string; mode: string; patient: { id: string; name: string; soberSince: string | null } }
-export interface ApiSession { id: string; type: string; title: string | null; startsAt: string; status: string; patient: { id: string; name: string } | null; counsellor: { name: string } | null }
-export interface ApiFamilyVisit { id: string; visitor: string; relation: string; visitAt: string; patient: { id: string; name: string } }
-export interface ApiInvoice { id: string; number: string; total: string; discount: string; status: string; patient: { id: string; name: string }; payments: { amount: string }[] }
-export interface ApiMedicine { id: string; name: string; strength: string | null; total: number; lowStock: boolean }
+interface PersonRef { id: string; name: string }
+export interface ApiFollowUp { id: string; dueDate: string; doneDate: string | null; mode: string; outcome: string | null; relapse: boolean; patient: PersonRef & { phone: string | null; guardianPhone: string | null; soberSince: string | null } }
+export interface ApiSession { id: string; type: string; title: string | null; startsAt: string; durationMin: number; status: string; notes?: string | null; counsellorId: string; patient: PersonRef | null; counsellor: PersonRef | null }
+export interface ApiFamilyVisit { id: string; visitor: string; relation: string; phone: string | null; visitAt: string; notes: string | null; patient: PersonRef }
+export interface ApiPayment { id: string; amount: string; mode: string; reference: string | null; paidAt: string }
+export interface ApiInvoice { id: string; number: string; createdAt: string; items: { label: string; qty: number; rate: number }[]; total: string; discount: string; status: string; patient: PersonRef & { regNo: string }; payments: ApiPayment[] }
+export interface ApiMedicine { id: string; name: string; form: string; strength: string | null; reorderAt: number; total: number; nextExpiry: string | null; lowStock: boolean; expiringSoon: boolean; stock: { id: string; batchNo: string; quantity: number; expiry: string }[] }
+export interface ApiPrescription { id: string; dose: string; days: number; startDate: string; patient: PersonRef; medicine: { name: string; strength: string | null }; doses: { slot: string }[] }
+export interface ApiPlan { id: string; phase: string; therapyType: string; goals: string; startDate: string; endDate: string | null; progress: number; patient: PersonRef & { addictionType: string }; doctor: { name: string } | null }
+export interface ApiResident { id: string; name: string; regNo: string; dailyNotes: { id: string; bpSys: number | null; bpDia: number | null; pulse: number | null; craving: number | null; note: string | null }[] }
+export interface ApiStaff { id: string; name: string; email: string; phone: string | null; role: CenterRole; active: boolean }
+export interface ApiMonth { month: string; admissions: number; discharges: number; relapses: number; revenue?: number }
 
+export const medicineName = (m: { name: string; strength: string | null }) => [m.name, m.strength].filter(Boolean).join(" ");
+export const invoiceTotal = (i: ApiInvoice) => Number(i.total) - Number(i.discount);
+export const invoiceStatus = (i: ApiInvoice) => (invoiceDue(i) <= 0 ? "Paid" : i.payments.length ? "Partial" : "Unpaid");
 export const sessionTitle = (s: ApiSession) => s.title || s.patient?.name || `${title(s.type)} session`;
 export const sessionType = (s: ApiSession) => title(s.type);
 export const invoiceDue = (i: ApiInvoice) => Number(i.total) - Number(i.discount) - i.payments.reduce((sum, p) => sum + Number(p.amount), 0);

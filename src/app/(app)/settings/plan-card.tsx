@@ -6,14 +6,10 @@ type PlanInfo = {
   plan: string; planLabel: string; pricePerMonth: number; paidUntil: string | null;
   usage: { beds: number; maxBeds: number; staff: number; maxStaff: number; patients: number };
 };
-const DEMO: PlanInfo = {
-  plan: "STANDARD", planLabel: "Standard", pricePerMonth: 3999, paidUntil: "2027-03-31",
-  usage: { beds: 32, maxBeds: 80, staff: 9, maxStaff: 25, patients: 214 },
-};
-
 /** Shows the centre's SaaS plan, renewal date and how much of the limits are used. */
 export function PlanCard() {
-  const { data: p } = useApi<PlanInfo>("/settings/plan", DEMO);
+  const { data: p, error } = useApi<PlanInfo | null>("/settings/plan", null);
+  if (!p) return <Card title="Your plan"><p className={error ? "font-semibold text-red-700" : "text-muted"}>{error || "Loading…"}</p></Card>;
   const days = p.paidUntil ? Math.ceil((new Date(p.paidUntil).getTime() - Date.now()) / 864e5) : null;
   const pct = (a: number, b: number) => Math.min(100, Math.round((a / Math.max(b, 1)) * 100));
   return (

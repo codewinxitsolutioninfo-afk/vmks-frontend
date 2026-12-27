@@ -4,7 +4,7 @@ import { Building2, IndianRupee, Plus, Users, CheckCircle2 } from "lucide-react"
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Progress, Select, StatCard, Table, Td } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { useApi } from "@/lib/use-api";
-import { ApiError, LIVE, api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { PLANS, type PlanKey } from "@/lib/permissions";
 
 type Centre = {
@@ -13,23 +13,16 @@ type Centre = {
 };
 type Stats = { centers: number; active: number; patients: number; users: number; monthlyRevenue: number };
 
-const DEMO_CENTRES: Centre[] = [
-  { id: "1", name: "Vyasan Mukti Kendra", code: "VMK", city: "Pune", plan: "STANDARD", active: true, paidUntil: "2027-03-31", maxBeds: 80, maxStaff: 25, patients: 214, staff: 9, beds: 32, occupiedBeds: 26 },
-  { id: "2", name: "Navjeevan Kendra", code: "NK", city: "Nashik", plan: "BASIC", active: true, paidUntil: "2027-01-15", maxBeds: 30, maxStaff: 8, patients: 61, staff: 4, beds: 15, occupiedBeds: 11 },
-  { id: "3", name: "Asha Sankalp Kendra", code: "ASK", city: "Nagpur", plan: "TRIAL", active: true, paidUntil: "2026-12-25", maxBeds: 40, maxStaff: 10, patients: 7, staff: 2, beds: 10, occupiedBeds: 3 },
-  { id: "4", name: "Parivartan Kendra", code: "PK", city: "Kolhapur", plan: "PREMIUM", active: false, paidUntil: "2026-11-30", maxBeds: 300, maxStaff: 100, patients: 402, staff: 31, beds: 120, occupiedBeds: 0 },
-];
-const DEMO_STATS: Stats = { centers: 4, active: 3, patients: 684, users: 46, monthlyRevenue: 5998 };
+const NO_STATS: Stats = { centers: 0, active: 0, patients: 0, users: 0, monthlyRevenue: 0 };
 const PLAN_OPTIONS = (Object.keys(PLANS) as PlanKey[]).map((k) => ({ value: k, label: `${PLANS[k].label} · ₹${PLANS[k].pricePerMonth}/month` }));
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
 /** Platform owner (Super Admin) page: every client centre, its plan, usage and status. No patient data is shown here. */
 export default function CentresPage() {
   const toast = useToast();
-  const stats = useApi<Stats>("/platform/stats", DEMO_STATS);
-  const list = useApi<Centre[]>("/platform/centers", DEMO_CENTRES);
-  const [local, setLocal] = useState<Centre[] | null>(null);
-  const centres = local ?? list.data;
+  const stats = useApi<Stats>("/platform/stats", NO_STATS);
+  const list = useApi<Centre[]>("/platform/centers", []);
+  const centres = list.data;
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Centre | null>(null);
@@ -39,9 +32,8 @@ export default function CentresPage() {
   const daysLeft = (d: string | null) => (d ? Math.ceil((new Date(d).getTime() - Date.now()) / 864e5) : null);
 
   async function patch(c: Centre, body: Partial<Pick<Centre, "plan" | "active" | "paidUntil">>) {
-    if (!LIVE) { setLocal(centres.map((x) => (x.id === c.id ? { ...x, ...body, ...(body.plan ? { maxBeds: PLANS[body.plan].maxBeds, maxStaff: PLANS[body.plan].maxStaff } : {}) } : x))); return; }
     await api(`/platform/centers/${c.id}`, { method: "PATCH", json: body });
-    setLocal(null); await list.reload(); await stats.reload();
+    await list.reload(); await stats.reload();
   }
 
   async function addCentre(e: React.FormEvent<HTMLFormElement>) {
@@ -49,8 +41,7 @@ export default function CentresPage() {
     const d = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     setFields({});
     try {
-      if (LIVE) { await api("/platform/centers", { method: "POST", json: d }); setLocal(null); await list.reload(); await stats.reload(); }
-      else setLocal([{ id: String(Date.now()), name: d.name, code: d.name.split(/\s+/).map((w) => w[0]).join("").toUpperCase(), city: d.city, plan: d.plan as PlanKey, active: true, paidUntil: null, maxBeds: PLANS[d.plan as PlanKey].maxBeds, maxStaff: PLANS[d.plan as PlanKey].maxStaff, patients: 0, staff: 1, beds: 0, occupiedBeds: 0 }, ...centres]);
+      await api("/platform/centers", { method: "POST", json: d }); await list.reload(); await stats.reload();
       setAdding(false); toast("Centre created. Share the Admin login with them.");
     } catch (err) {
       if (err instanceof ApiError && err.fields) setFields(err.fields);
@@ -74,6 +65,7 @@ export default function CentresPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Centres" subtitle="All client centres using your software" actions={<Button onClick={() => setAdding(true)}><Plus className="size-5" /> Add centre</Button>} />
+      {(stats.error || list.error) && <p className="rounded-xl bg-red-50 p-3 font-semibold text-red-700">{stats.error || list.error}</p>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Centres" value={s.centers} icon={<Building2 />} note={`${s.active} active`} />
         <StatCard label="Monthly revenue" value={inr(s.monthlyRevenue)} icon={<IndianRupee />} tone="amber" note="From paid plans" />

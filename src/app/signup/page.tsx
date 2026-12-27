@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Building2, CheckCircle2, Leaf } from "lucide-react";
 import { Button, Field, Input } from "@/components/ui";
 import { useRole, type CenterInfo, type Role } from "@/lib/role";
-import { ApiError, LIVE, api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 /** A new de-addiction centre signs up here and gets a 14-day free trial. The person signing up becomes its Admin. */
 export default function SignupPage() {
@@ -20,14 +20,10 @@ export default function SignupPage() {
     const json = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     setError(""); setFields({});
     if (json.password !== json.confirm) return setFields({ confirm: ["Passwords do not match"] });
-    if (!LIVE) {
-      setUser({ name: json.adminName || "Admin", role: "ADMIN", center: { name: json.centerName || "New Centre", code: "NEW", plan: "TRIAL" } });
-      return router.push("/dashboard");
-    }
     setBusy(true);
     try {
-      const { user } = await api<{ user: { name: string; role: Role; center: CenterInfo } }>("/auth/signup", { method: "POST", json });
-      setUser({ name: user.name, role: user.role, center: user.center });
+      const { user } = await api<{ user: { id: string; name: string; role: Role; center: CenterInfo } }>("/auth/signup", { method: "POST", json });
+      setUser({ id: user.id, name: user.name, role: user.role, center: user.center });
       router.push("/dashboard");
     } catch (err) {
       if (err instanceof ApiError && err.fields) setFields(err.fields);
@@ -60,7 +56,7 @@ export default function SignupPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Centre name" required className="sm:col-span-2"><Input name="centerName" placeholder="Navjeevan Vyasan Mukti Kendra" />{err("centerName")}</Field>
             <Field label="City" required><Input name="city" placeholder="Nashik" />{err("city")}</Field>
-            <Field label="Mobile number" required><Input name="phone" inputMode="numeric" placeholder="98220 11223" />{err("phone")}</Field>
+            <Field label="Mobile number" required><Input name="phone" inputMode="numeric" placeholder="10-digit mobile number" />{err("phone")}</Field>
             <Field label="Your name" required><Input name="adminName" placeholder="Dr. Anil Kale" />{err("adminName")}</Field>
             <Field label="Email" required><Input name="email" type="email" placeholder="you@centre.in" />{err("email")}</Field>
             <Field label="Password" required hint="At least 8 characters"><Input name="password" type="password" autoComplete="new-password" />{err("password")}</Field>

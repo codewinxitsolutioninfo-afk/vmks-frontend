@@ -1,28 +1,20 @@
 "use client";
 import Link from "next/link";
 import { BedDouble, CalendarClock, ChevronRight, IndianRupee, PhoneCall, UserPlus, Users, LogIn, AlertTriangle } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Avatar, ButtonLink, Card, StatCard, StatusBadge } from "@/components/ui";
+import { useState } from "react";
+import { Avatar, ButtonLink, Card, DataState, StatCard, StatusBadge } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import { can, type ModuleKey } from "@/lib/permissions";
 import { useRole } from "@/lib/role";
 import { useApi } from "@/lib/use-api";
 import { alertText, day, hue, invoiceDue, sessionTitle, sessionType, time, type ApiAdmission, type ApiAlert, type ApiDashboard, type ApiFamilyVisit, type ApiFollowUp, type ApiInvoice, type ApiMedicine, type ApiSession } from "@/lib/mappers";
-import { daysAgo, daysSince, fmtDate, inr } from "@/lib/mock-data";
+import { daysAgo, daysSince, fmtDate, inr } from "@/lib/format";
 
 /** Start and end of today in the user's own time zone, for /sessions */
 function todayRange() {
   const from = new Date(); from.setHours(0, 0, 0, 0);
   const to = new Date(from); to.setHours(23, 59, 59, 999);
   return `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
-}
-
-/** Card body: loading, error or empty message, otherwise the list. */
-function Body({ of, empty, children }: { of: { loading: boolean; error: string }[]; empty: string | false; children: ReactNode }) {
-  const error = of.find((x) => x.error)?.error;
-  if (error) return <p className="font-semibold text-red-700">{error}</p>;
-  if (of.some((x) => x.loading)) return <p className="text-muted">Loading…</p>;
-  return empty ? <p className="text-muted">{empty}</p> : <>{children}</>;
 }
 
 // Everything here comes from the centre's own records. There is no sample data on this page.
@@ -102,7 +94,7 @@ export default function Dashboard() {
 
       <div className="grid gap-6 xl:grid-cols-3">
         <Card title={t("todaysTasks")} className="xl:col-span-2" action={tasks.length > 0 && <span className="text-muted">{tasks.length}</span>}>
-          <Body of={[visits, due, upcoming, invoices, medicines]} empty={!tasks.length && "Nothing pending today."}>
+          <DataState of={[visits, due, upcoming, invoices, medicines]} empty={!tasks.length && "Nothing pending today."}>
             <ul className="divide-y divide-line">
               {tasks.slice(0, 8).map((task) => (
                 <li key={task.id}>
@@ -115,12 +107,12 @@ export default function Dashboard() {
               ))}
             </ul>
             {tasks.length > 8 && <p className="pt-3 text-sm text-muted">and {tasks.length - 8} more</p>}
-          </Body>
+          </DataState>
         </Card>
 
         {sees("counselling") && (
           <Card title="Today's sessions" action={<Link href="/counselling" className="font-semibold text-brand-700">Calendar</Link>}>
-            <Body of={[sessions]} empty={!todaysSessions.length && "No sessions booked for today."}>
+            <DataState of={[sessions]} empty={!todaysSessions.length && "No sessions booked for today."}>
               <ul className="space-y-3">
                 {todaysSessions.map((s) => (
                   <li key={s.id} className="flex gap-3">
@@ -129,7 +121,7 @@ export default function Dashboard() {
                   </li>
                 ))}
               </ul>
-            </Body>
+            </DataState>
           </Card>
         )}
       </div>
@@ -137,7 +129,7 @@ export default function Dashboard() {
       <div className="grid gap-6 xl:grid-cols-2">
         {sees("admissions") && (
           <Card title="Recent admissions" action={<Link href="/patients" className="font-semibold text-brand-700">All patients</Link>}>
-            <Body of={[admissions]} empty={!current.length && "No patients are admitted right now."}>
+            <DataState of={[admissions]} empty={!current.length && "No patients are admitted right now."}>
               <ul className="divide-y divide-line">
                 {current.map((a) => (
                   <li key={a.id}>
@@ -149,12 +141,12 @@ export default function Dashboard() {
                   </li>
                 ))}
               </ul>
-            </Body>
+            </DataState>
           </Card>
         )}
         {sees("followUps") && (
           <Card title="Follow-ups due" action={<Link href="/follow-ups" className="font-semibold text-brand-700">Open</Link>}>
-            <Body of={[due, upcoming]} empty={!followUps.length && "No follow-ups due."}>
+            <DataState of={[due, upcoming]} empty={!followUps.length && "No follow-ups due."}>
               <ul className="divide-y divide-line">
                 {followUps.slice(0, 5).map((f) => { const on = day(f.dueDate)!; return (
                   <li key={f.id}>
@@ -166,7 +158,7 @@ export default function Dashboard() {
                   </li>
                 ); })}
               </ul>
-            </Body>
+            </DataState>
           </Card>
         )}
       </div>

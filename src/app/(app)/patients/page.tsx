@@ -3,15 +3,13 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { UserPlus, Search } from "lucide-react";
 import { Avatar, ButtonLink, Input, PageHeader, Select, StatusBadge, Table, Td, cn } from "@/components/ui";
-import { PATIENTS as DEMO, daysSince } from "@/lib/mock-data";
-import { useApi } from "@/lib/use-api";
-import { toPatient, type ApiPatient } from "@/lib/mappers";
+import { daysSince } from "@/lib/format";
+import { usePatients } from "@/lib/use-api";
 
 const STATUSES = ["All", "Admitted", "OPD", "Follow-up", "Relapsed", "Discharged"];
 
 export default function PatientsPage() {
-  // Live: GET /api/patients from the backend. Demo: sample data.
-  const { data: PATIENTS, loading, error } = useApi("/patients?pageSize=200", DEMO, (raw: { items: ApiPatient[] }) => raw.items.map(toPatient));
+  const { data: PATIENTS, loading, error } = usePatients();
   const TYPES = ["All types", ...Array.from(new Set(PATIENTS.map((p) => p.addiction)))];
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("All");
@@ -65,7 +63,7 @@ export default function PatientsPage() {
       </div>
       {loading && <p className="mt-6 text-center text-muted">Loading patients…</p>}
       {error && <p className="mt-6 rounded-xl bg-red-50 p-3 text-center font-semibold text-red-700">{error}</p>}
-      {!loading && list.length === 0 && <p className="mt-6 text-center text-muted">No patients match these filters.</p>}
+      {!loading && !error && list.length === 0 && <p className="mt-6 text-center text-muted">{PATIENTS.length ? "No patients match these filters." : "No patients registered yet."}</p>}
     </div>
   );
 }

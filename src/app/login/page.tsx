@@ -4,20 +4,14 @@ import { useState } from "react";
 import { Leaf, LogIn } from "lucide-react";
 import { Button, Field, Input } from "@/components/ui";
 import Link from "next/link";
-import { DEMO_CENTER, ROLE_LABEL, ROLES, useRole, type CenterInfo, type Role } from "@/lib/role";
+import { useRole, type CenterInfo, type Role } from "@/lib/role";
 import { useI18n, type Lang } from "@/lib/i18n";
-import { LIVE, api } from "@/lib/api";
-
-const DEMO: Record<Role, string> = {
-  SUPER_ADMIN: "Platform Owner",
-  ADMIN: "Dr. Sunil Patil", ACCOUNTANT: "Kavita Joshi", DOCTOR: "Dr. Meera Kulkarni", COUNSELLOR: "Snehal Deshmukh", NURSE: "Sister Asha More",
-};
+import { api, errorText } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
   const { setUser } = useRole();
   const { lang, setLang } = useI18n();
-  const [role, setRole] = useState<Role>("ADMIN");
   const [error, setError] = useState("");
 
   const [busy, setBusy] = useState(false);
@@ -27,14 +21,13 @@ export default function LoginPage() {
     const f = new FormData(e.currentTarget);
     const login = String(f.get("phone") ?? ""), password = String(f.get("password") ?? "");
     if (!login || !password) return setError("Please enter your mobile number or email and password.");
-    if (!LIVE) { setUser({ name: DEMO[role], role, center: role === "SUPER_ADMIN" ? null : DEMO_CENTER }); return router.push(role === "SUPER_ADMIN" ? "/centres" : "/dashboard"); }
     setBusy(true); setError("");
     try {
-      const { user } = await api<{ user: { name: string; role: Role; center: CenterInfo | null } }>("/auth/login", { method: "POST", json: { login, password } });
-      setUser({ name: user.name, role: user.role, center: user.center });
+      const { user } = await api<{ user: { id: string; name: string; role: Role; center: CenterInfo | null } }>("/auth/login", { method: "POST", json: { login, password } });
+      setUser({ id: user.id, name: user.name, role: user.role, center: user.center });
       router.push(user.role === "SUPER_ADMIN" ? "/centres" : "/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not sign in");
+      setError(errorText(err, "Could not sign in"));
     } finally { setBusy(false); }
   }
 
@@ -55,16 +48,8 @@ export default function LoginPage() {
             <h1 className="text-3xl font-bold">Staff sign in</h1>
             <p className="mt-1 text-muted">Use your mobile number or email.</p>
           </div>
-          <Field label="Mobile number or email" required><Input name="phone" autoComplete="username" placeholder="98220 11223" defaultValue={LIVE ? "" : "98220 11223"} /></Field>
-          <Field label="Password" required><Input name="password" type="password" autoComplete="current-password" defaultValue={LIVE ? "" : "demo1234"} /></Field>
-          {!LIVE && <Field label="Sign in as (demo)" hint="In the live app your role comes from your account. Here you can try each role's menu.">
-            <div className="grid grid-cols-2 gap-2">
-              {([...ROLES, "SUPER_ADMIN"] as Role[]).map((r) => (
-                <button type="button" key={r} onClick={() => setRole(r)}
-                  className={`min-h-11 rounded-xl border px-3 font-semibold ${role === r ? "border-brand-600 bg-brand-50 text-brand-800" : "border-line bg-card"}`}>{ROLE_LABEL[r]}</button>
-              ))}
-            </div>
-          </Field>}
+          <Field label="Mobile number or email" required><Input name="phone" autoComplete="username" placeholder="Mobile number or email" /></Field>
+          <Field label="Password" required><Input name="password" type="password" autoComplete="current-password" /></Field>
           {error && <p className="rounded-xl bg-red-50 p-3 font-semibold text-red-700">{error}</p>}
           <Button type="submit" disabled={busy} className="w-full min-h-12 text-lg"><LogIn className="size-5" /> Sign in</Button>
           <p className="text-center text-muted">New centre? <Link href="/signup" className="font-semibold text-brand-700 underline">Start a 14-day free trial</Link></p>

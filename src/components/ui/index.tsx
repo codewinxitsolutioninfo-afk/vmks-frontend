@@ -177,6 +177,14 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return <div className="rounded-2xl border border-dashed border-line p-10 text-center"><p className="font-semibold">{title}</p>{children && <div className="mt-2 text-muted">{children}</div>}</div>;
 }
 
+/** Loading, error or empty message for a list; otherwise the list itself. */
+export function DataState({ of, empty, children }: { of: { loading: boolean; error: string }[]; empty: string | false; children: ReactNode }) {
+  const error = of.find((x) => x.error)?.error;
+  if (error) return <p className="rounded-xl bg-red-50 p-3 font-semibold text-red-700">{error}</p>;
+  if (of.some((x) => x.loading)) return <p className="text-muted">Loading…</p>;
+  return empty ? <p className="text-muted">{empty}</p> : <>{children}</>;
+}
+
 export function Table({ head, children }: { head: string[]; children: ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-card">
